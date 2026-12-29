@@ -1,0 +1,26 @@
+name: Build and host tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O2 tests/host_test.cpp -o /tmp/host-test && /tmp/host-test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts && npm test
+        working-directory: tools
+  cuda-compile:
+    runs-on: ubuntu-24.04
+    container: nvidia/cuda:12.8.1-devel-ubuntu22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: nvcc -std=c++17 -O3 -arch=sm_89 -Xcompiler=-pthread src/main.cu -o /tmp/eth-vanity-address
+      - run: /tmp/eth-vanity-address --help

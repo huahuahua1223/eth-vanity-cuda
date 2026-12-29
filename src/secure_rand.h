@@ -47,7 +47,7 @@ int generate_secure_random_key(_uint256& key, _uint256 max, int num_bits) {
                 int read = fread(bytes_buffer, 1, num_bytes, fp);
 
                 if (read == num_bytes) {
-                    #define fetch(n) ((n < full_bytes) ? bytes_buffer[n] : ((n == full_bytes && num_bytes != full_bytes) ? (bytes_buffer[n] >> (8 - (num_bits & 7))) : 0))
+                    #define fetch(n) ((uint32_t)((n < full_bytes) ? bytes_buffer[n] : ((n == full_bytes && num_bytes != full_bytes) ? (bytes_buffer[n] >> (8 - (num_bits & 7))) : 0)))
                     key.h = (fetch(3) << 24) | (fetch(2) << 16) | (fetch(1) << 8) | (fetch(0));
                     key.g = (fetch(7) << 24) | (fetch(6) << 16) | (fetch(5) << 8) | (fetch(4));
                     key.f = (fetch(11) << 24) | (fetch(10) << 16) | (fetch(9) << 8) | (fetch(8));
@@ -70,6 +70,7 @@ int generate_secure_random_key(_uint256& key, _uint256 max, int num_bits) {
                 }
             }
         } else {
+            delete[] bytes_buffer;
             return 3;
         }
     #else

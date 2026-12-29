@@ -167,7 +167,7 @@ Address cpu_calculate_contract_address(Address a, uint8_t nonce = 0x80) {
 
 
 _uint256 cpu_full_keccak(uint8_t* bytes, uint32_t num_bytes) {
-    int input_blocks = (num_bytes + 136 - 1 + 1) / 136;
+    uint64_t input_blocks = static_cast<uint64_t>(num_bytes) / 136 + 1;
 
     uint64_t block[25];
     for (int i = 0; i < 25; i++) {
@@ -177,7 +177,7 @@ _uint256 cpu_full_keccak(uint8_t* bytes, uint32_t num_bytes) {
 
     #define fetch(n) ((i * 136 + n < num_bytes) ? bytes[i * 136 + n] : ((i * 136 + n == num_bytes) ? 1 : 0))
     #define block_xor(block_num, n) block[block_num] ^= cpu_swap_endianness(((uint64_t)fetch(n * 8 + 0) << 56) | ((uint64_t)fetch(n * 8 + 1) << 48) | ((uint64_t)fetch(n * 8 + 2) << 40) | ((uint64_t)fetch(n * 8 + 3) << 32) | ((uint64_t)fetch(n * 8 + 4) << 24) | ((uint64_t)fetch(n * 8 + 5) << 16) | ((uint64_t)fetch(n * 8 + 6) << 8) | ((uint64_t)fetch(n * 8 + 7)))
-    for (int i = 0; i < input_blocks; i++) {
+    for (uint64_t i = 0; i < input_blocks; i++) {
         block_xor(0, 0);
         block_xor(5, 1);
         block_xor(10, 2);
@@ -203,6 +203,7 @@ _uint256 cpu_full_keccak(uint8_t* bytes, uint32_t num_bytes) {
         cpu_block_permute(block);
     }
     #undef fetch
+    #undef block_xor
 
     uint64_t a = cpu_swap_endianness(block[0]);
     uint64_t b = cpu_swap_endianness(block[5]);

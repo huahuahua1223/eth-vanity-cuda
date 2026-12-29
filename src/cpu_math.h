@@ -2,6 +2,7 @@
 
 #pragma once
 #include <cinttypes>
+#include <stdexcept>
 
 #include "structures.h"
 
@@ -297,6 +298,7 @@ _uint256 cpu_rshift1_256c(_uint256c x) {
 
 
 _uint256 cpu_eeuclid_256_mod_p(_uint256 input) {
+    if(eqeq_256(input,_uint256{})) throw std::invalid_argument("zero has no modular inverse");
     // https://www.researchgate.net/publication/344657706_A_New_Improvement_of_Extended_Stein's_Binary_Algorithm
     _uint256 u = input;
     _uint256 v = P;

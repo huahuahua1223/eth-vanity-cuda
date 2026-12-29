@@ -21,6 +21,7 @@ _uint256 cpu_point_add_lambda(CurvePoint p, CurvePoint q) {
 CurvePoint cpu_point_add(CurvePoint p, CurvePoint q) {
     _uint256 lambda;
     if (eqeq_256(p.x, q.x)) {
+        if (!eqeq_256(p.y,q.y)) throw std::invalid_argument("point sum at infinity");
         lambda = cpu_point_double_lambda(p);
     } else {
         lambda = cpu_point_add_lambda(p, q);
@@ -34,6 +35,7 @@ CurvePoint cpu_point_add(CurvePoint p, CurvePoint q) {
 
 
 CurvePoint cpu_point_multiply(CurvePoint x, _uint256 y) {
+    if(eqeq_256(y,_uint256{})) throw std::invalid_argument("zero scalar");
     CurvePoint result;
     bool at_infinity = true;
     CurvePoint temp = x;

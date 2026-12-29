@@ -347,6 +347,12 @@ __device__ _uint256 rshift1_256c(_uint256c x) {
 
 
 __device__ _uint256 eeuclid_256_mod_p(_uint256 input) {
+    // Rare equal-x affine points can make the batch product zero.
+    // Fail this kernel visibly rather than spinning forever or emitting bad points.
+    if (!(input.a|input.b|input.c|input.d|input.e|input.f|input.g|input.h)) {
+        asm volatile("trap;");
+        return input;
+    }
     _uint256 u = input;
     _uint256 v = P;
     _uint256 x{0, 0, 0, 0, 0, 0, 0, 1};
