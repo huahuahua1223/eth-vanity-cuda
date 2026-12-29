@@ -9,18 +9,40 @@ permissions:
 jobs:
   host:
     runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - compiler: g++
+            sanitize: '0'
+          - compiler: clang++
+            sanitize: '1'
     steps:
       - uses: actions/checkout@v4
-      - run: g++ -std=c++17 -O2 tests/host_test.cpp -o /tmp/host-test && /tmp/host-test
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm ci --ignore-scripts && npm test
+      - run: bash tests/run-host.sh
+        env:
+          SANITIZE: ${{ matrix.sanitize }}
+          CXX: ${{ matrix.compiler }}
+  windows-files:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cl /std:c++17 /EHsc tests/result_file_test.cpp /Fe:result_file_test.exe
+      - run: .\result_file_test.exe
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+        working-directory: tools
+      - run: npm test
         working-directory: tools
   cuda-compile:
     runs-on: ubuntu-24.04
     container: nvidia/cuda:12.8.1-devel-ubuntu22.04
     steps:
       - uses: actions/checkout@v4
-      - run: nvcc -std=c++17 -O3 -arch=sm_89 -Xcompiler=-pthread src/main.cu -o /tmp/eth-vanity-address
+      - run: nvcc -std=c++17 -O3 -arch=sm_89 -Xptxas=-v -Xcompiler=-pthread src/main.cu -o /tmp/eth-vanity-address
       - run: /tmp/eth-vanity-address --help

@@ -4,14 +4,14 @@
 
 ## 代码入口
 
-- [src/main.cu](src/main.cu) 是唯一的正式构建入口，负责多卡调度、CPU 复算和结果写入。`temp.cu` 是历史实验文件，不参与构建和发布。
+- [src/main.cu](src/main.cu) 是唯一的正式构建入口，负责多卡调度、CPU 复算和结果写入。`archive/temp.cu.disabled` 是历史实验文件，不参与构建和发布。
 - [src/run_options.h](src/run_options.h) 负责参数校验，[src/pattern_mask.h](src/pattern_mask.h) 负责前后缀匹配。默认搜索 EOA，`--contract` 搜索部署账户首次创建的合约地址（`nonce=0`）。`--contract2` 和 `--contract3` 输出 salt，不走私钥重构流程。
 - [src/split_key.h](src/split_key.h) 与 [tools/offline.mjs](tools/offline.mjs) 分别处理搜索端和本地端的 split-key 逻辑。修改结果格式时，同步检查写入端、离线解析器和测试。参数或用法变化时更新中英文说明。
 
 ## 密钥与结果文件
 
 - 本仓库旁的 `../data/` 可能包含真实私钥。日常开发、测试和打包均跳过该目录。测试只用公开固定样例或一次性测试数据。
-- 在租用或共享 GPU 上搜索 EOA 或普通 CREATE 地址时，只传基础公钥，使用 `--public-key`。基础私钥的生成和最终私钥的重构都留在可信本地设备。每个最终密钥使用独立的基础密钥，多台机器搜索同一目标时只重构一个结果。
+- 在租用或共享 GPU 上搜索 EOA 或普通 CREATE 地址时，只传基础公钥，使用 `--public-key`。基础私钥的生成和最终私钥的重构都留在可信本地设备。每个最终密钥使用独立的基础密钥，多台机器的结果统一交给同一个本地基础文件目录处理，保留隐藏的 `.winner` 登记文件。
 - `--allow-plaintext-private-key` 仅限可信本机显式启用。密钥和结果文件保存在仓库外，禁止把私钥写入终端、日志、聊天、Git 或 CI 产物。保留独占新建和限制文件权限的行为，写入失败时报告错误，不覆盖或追加旧文件。
 - 保留 CPU 对候选地址的复算。离线重构时，用 viem 独立计算完整地址，与结果文件中的地址比对，并核验本地指定的模式和前后缀。校验失败时不得写出密钥。
 
@@ -20,12 +20,12 @@
 从仓库根目录运行主机测试，使用 C++17 和 Node.js 22。修改参数或匹配逻辑时补充 [C++ 测试](tests/host_test.cpp)，修改离线流程时补充 [Node.js 测试](tools/offline.test.mjs)。
 
 ```sh
-c++ -std=c++17 -O2 tests/host_test.cpp -o /tmp/vanity-host-test && /tmp/vanity-host-test
-(cd tools && npm ci --ignore-scripts && npm test)
+bash tests/run-host.sh
+SANITIZE=1 bash tests/run-host.sh
 ```
 
 [CI](.github/workflows/ci.yml) 还会编译 CUDA 程序并执行 `--help`。报告时分开说明主机测试、CUDA 编译和 GPU 实测。涉及性能的结论需附相同硬件和参数下的实测数据，测量方法见 README。
 
-实机验收时核对退出码、已验证记录数和溢出提示。未指定结果数量时，退出码 `0` 也可能没有命中。发生缓冲区溢出时，不能把已保存的记录当作全部命中。`--max-seconds` 在批次边界生效，不会自动关闭云实例。
+修改 [运行状态](src/run_state.h) 和 [结果写入](src/result_file.h) 时，分别补充 [状态测试](tests/run_state_test.cpp) 和 [文件测试](tests/result_file_test.cpp)。实机验收时核对退出码、已验证记录数、设备错误和溢出提示。未指定结果数量时，退出码 `0` 也可能没有命中。发生缓冲区溢出时，不能把已保存的记录当作全部命中。`--max-seconds` 在启动批次前和逐条处理结果时检查，不会自动关闭云实例。
 
 提交使用英文 Conventional Commits。推送前确认目标远端和分支，当前工作区的 `main` 跟踪 `fork/main`，`origin` 指向上游。[标签工作流](.github/workflows/main.yml) 会构建 Linux 和 Windows 发布产物并创建或更新草稿，打标签前确认发布范围。

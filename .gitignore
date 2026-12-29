@@ -14,3 +14,5 @@ node_modules/
 *.result
 *.results
 *.keystore.json
+.eth-vanity-*.winner
+.eth-vanity-*.winner.*.tmp

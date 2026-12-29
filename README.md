@@ -80,6 +80,26 @@ from that base. On multiple Pods racing one target, choose only one winner,
 stop the others, and reconstruct only that winner. Never reuse the base
 key directly as a wallet or reveal a base secret to any remote operator.
 
+### Local selection and recovery
+
+Process every Pod result for a given base on one trusted computer using the
+**same base-file directory**. The offline CLI validates a complete two-line
+result (including its final newline), then atomically registers the first
+valid candidate before writing the final file. Keep the hidden
+`.eth-vanity-<public-key-fingerprint>.winner` file with the base and back
+them up together. It holds a public candidate digest. Other candidates for
+that base are refused, even if the output filename differs. If writing fails
+after selection, retain the record and retry the same candidate with a fresh
+output path. Never delete the record to select a different candidate.
+
+This guard applies to the CLI in one directory. Independent copies in other
+directories or on other machines have independent records. It cannot detect
+prior use before the guard was installed. Use a fresh base for a new task.
+The base directory must support hard links. On POSIX use owner-controlled
+directories without group/other write access and an owner-only base file.
+Avoid symlinks. On Windows check the private directory ACL yourself. The
+Node tool cannot enforce POSIX permissions or sync directory entries there.
+
 ## Explicit local-only plaintext mode
 
 Only for trusted local equipment and nonshared secrets:
@@ -113,19 +133,42 @@ use `--contract2` or `--contract3` with the required parameters.
   shutdown latency and decrease output-buffer overflow risk.
 - `--output <new-path>` is mandatory for every run.
 - `--max-results N` limits records; split-key mode always limits to one.
-- `--max-seconds N` sets a best-effort runtime bound at batch boundaries. It
-  cannot interrupt a hung CUDA driver; impose a separate external budget and
-  Pod shutdown deadline. No goal means indefinite search until signal.
-- Exit 0 means the configured bound was reached successfully, not necessarily a
-  hit if no result target was specified; exit 1 indicates execution/persistence/
-  overflow failure; exit 2 invalid arguments; exit 3 result target unmet when
-  time expires; exit 130 Ctrl+C/SIGTERM.
+- Specify single-value arguments once, including their short aliases.
+- `--max-seconds N` is checked before launches and between output records.
+  A single in-flight result may finish on shutdown when the target is one.
+  Other unfinished records are counted in `skipped`. The program cannot
+  interrupt a blocked driver or disk operation. Set a separate budget and
+  shutdown deadline outside the process.
+
+### Exit and recovery
+
+The last JSON log line after worker shutdown reports `verified` (records
+successfully flushed and synced), `skipped`, `device_errors`, `startup_failed`,
+`overflow`, `interrupted`, `timed_out`, `invalid`, `output_error` and `reason`.
+Check these separately. Output or verification failures always take priority.
+For a finite goal, reaching it takes priority over a device failure, overflow
+or signal. The flags remain visible. The remaining cases are listed below.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Goal reached, or a clean timed run without a count goal. Check `verified` for hits. |
+| 1 | Output, verification or execution failure, including an unfulfilled run with failed devices or overflow. |
+| 2 | Invalid configuration. |
+| 3 | Deadline with an unmet goal or an unprocessed result tail. |
+| 130 | Interrupted without a completed goal or a higher-priority error. |
+
+Every ten seconds and at shutdown, per-device and total rates use the same
+wall-time window. `completion_age_ms` tracks the worker's last completed batch
+(or time since start), while `last_queue_ms` measures message delay. A stale
+worker may have a long batch. Inspect its actual device status. Logs are
+best effort and a congested POSIX pipe may miss lines. After a disconnect
+inspect each original result before retrying. A header alone is not a hit.
 
 Use one process under tmux per Pod (each GPU has an independent worker).
 Logs contain only progress and public counters, never a private key. Check
 process health, heartbeats, actual per-GPU utilization and RunPod billing.
 Independent Pod processes require independent result filenames; the GPU
-compuation does not depend on an SSH connection after startup. Confirm
+computation does not depend on an SSH connection after startup. Confirm
 result transfer and a private backup before stopping the Pod. External disk
 persistence and cloud shutdown are not implemented by this program itself.
 
@@ -140,16 +183,17 @@ private-key interval.
 ## Tests
 
 ```sh
-c++ -std=c++17 -O2 tests/host_test.cpp -o /tmp/vanity-host-test
-/tmp/vanity-host-test
-cd tools && npm ci --ignore-scripts && npm test
+bash tests/run-host.sh
+SANITIZE=1 bash tests/run-host.sh
 ```
 
-These host-only tests use fixed public cryptographic fixtures, not real
-wallets. They cover CLI validation, point operations and independent viem
-CREATE address reconstruction. CI also compiles the CUDA source; an actual
-NVIDIA runtime test and measured speed are required before production
-use or scaling to eight cards.
+The script uses a temporary workspace, C++17 and Node 22. It runs host tests,
+failure simulations, concurrent winner selection and a C++ writer to Node
+verifier round trip with public fixtures. The optional sanitizer run enables
+ASan and UBSan. CI also builds for sm_89 and checks `--help`. Neither step
+executes GPU kernels. The worker now completes host handoff before preparing
+the next batch. Validate runtime, score consistency and performance on actual
+hardware before using multiple devices.
 
 ## License
 
@@ -158,4 +202,4 @@ See LICENSE.
 
 ### RTX 4090 performance validation
 
-Use the same GPU, image, driver, power limit, mode and pattern for any before/after comparison; use only disposable, synthetic inputs. Warm up for 30 seconds; record three 60–120 second steady-state samples for each work scale (12, 14, 15, 16, 17), with a high-rarity pattern. Compare addresses tested per second, GPU utilization, power, temperature and clock; repeat for 1 and 4 GPUs. The new binary mask avoids per-candidate text formatting, and invariant CPU point work is moved outside the batch loop. Actual speedup is not yet measured. Inspect `nvcc -Xptxas=-v` resource reporting (notably the per-thread inversion arrays), then use profiling rather than changing elliptic-curve arithmetic speculatively. Do not compile the historical `temp.cu` experiment; it is not the maintained executable or CI target.
+Use the same GPU, image, driver, power limit, mode and pattern for any before/after comparison; use only disposable, synthetic inputs. Warm up for 30 seconds; record three 60–120 second steady-state samples for each work scale (12, 14, 15, 16, 17), with a high-rarity pattern. Compare addresses tested per second, GPU utilization, power, temperature and clock; repeat for 1 and 4 GPUs. The new binary mask avoids per-candidate text formatting, and invariant CPU point work is moved outside the batch loop. Actual speedup is not yet measured. Inspect `nvcc -Xptxas=-v` resource reporting (notably the per-thread inversion arrays), then use profiling rather than changing elliptic-curve arithmetic speculatively. Do not compile the archived `archive/temp.cu.disabled` experiment; it is not the maintained executable or CI target.
