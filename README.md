@@ -201,11 +201,37 @@ The worker now completes host handoff before preparing
 the next batch. Validate runtime, score consistency and performance on actual
 hardware before using multiple devices.
 
-## License
+### Phase 2 single-GPU results
 
-See LICENSE.
+On 2026-12-29, **all six automated checks passed** on one RTX 4090 with
+CUDA 12.8 (`sm_89`). The [acceptance kit](tests/phase2/README.md) at
+`8087a3e` verified the production source against baseline `58444b0`.
+Both binaries compiled. The production CLI initialized the GPU and refused
+to overwrite an existing file.
 
+The [device test](tests/phase2/device_check.cu) checked fixed public vectors
+for EOA, CREATE, CREATE2, this project's CREATE3 convention, point negation,
+and both positive and negative pattern matches. A separate SIGTERM test
+returned exit code `130`.
+
+The **15-minute** run recorded **90 heartbeats** and **451 telemetry samples**
+with **zero monitoring errors**. The longest sampling gap was 2.043 seconds.
+
+| Fixed-vector workload | Mean | Peak |
+| --- | ---: | ---: |
+| GPU utilization | 47.3% | 55% |
+| GPU memory used | 399.1 MiB | 400 MiB |
+| GPU temperature | 61.8 °C | 64 °C |
+| GPU power | 165.6 W | 175.3 W |
+
+The same process continued across a web terminal disconnect and reconnect.
+SSH recovery, production search throughput, and multi-GPU scaling remain
+unverified.
 
 ### RTX 4090 performance validation
 
 Use the same GPU, image, driver, power limit, mode and pattern for any before/after comparison; use only disposable, synthetic inputs. Warm up for 30 seconds; record three 60–120 second steady-state samples for each work scale (12, 14, 15, 16, 17), with a high-rarity pattern. Compare addresses tested per second, GPU utilization, power, temperature and clock; repeat for 1 and 4 GPUs. The new binary mask avoids per-candidate text formatting, and invariant CPU point work is moved outside the batch loop. Actual speedup is not yet measured. Inspect `nvcc -Xptxas=-v` resource reporting (notably the per-thread inversion arrays), then use profiling rather than changing elliptic-curve arithmetic speculatively. Do not compile the archived `archive/temp.cu.disabled` experiment; it is not the maintained executable or CI target.
+
+## License
+
+See LICENSE.
