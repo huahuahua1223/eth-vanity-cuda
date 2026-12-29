@@ -685,7 +685,7 @@ int main(int argc, char *argv[]) {
 
         #define round(i, offset) \
         strncpy(substr, input_address + offset * 8, 8); \
-        if (nothex(substr[0]) || nothex(substr[1]) || nothex(substr[2]) || nothex(substr[3]) || nothex(substr[4]) || nothex(substr[5]) || nothex(substr[6]) || nothex(substr[7])) { \
+        if (!is_hex(substr[0]) || !is_hex(substr[1]) || !is_hex(substr[2]) || !is_hex(substr[3]) || !is_hex(substr[4]) || !is_hex(substr[5]) || !is_hex(substr[6]) || !is_hex(substr[7])) { \
             printf("[DEBUG] Exiting early due to invalid origin address\n"); \
             printf("Invalid origin address.\n"); \
             return 1; \
@@ -710,7 +710,7 @@ int main(int argc, char *argv[]) {
 
         #define round(i, offset) \
         strncpy(substr, input_deployer_address + offset * 8, 8); \
-        if (nothex(substr[0]) || nothex(substr[1]) || nothex(substr[2]) || nothex(substr[3]) || nothex(substr[4]) || nothex(substr[5]) || nothex(substr[6]) || nothex(substr[7])) { \
+        if (!is_hex(substr[0]) || !is_hex(substr[1]) || !is_hex(substr[2]) || !is_hex(substr[3]) || !is_hex(substr[4]) || !is_hex(substr[5]) || !is_hex(substr[6]) || !is_hex(substr[7])) { \
             printf("[DEBUG] Exiting early due to invalid deployer address\n"); \
             printf("Invalid deployer address.\n"); \
             return 1; \
@@ -725,7 +725,6 @@ int main(int argc, char *argv[]) {
 
         #undef round
     }
-    #undef nothex
 
 
     // New file only; never write to a symlink or append to historical results.
