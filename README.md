@@ -182,6 +182,10 @@ private-key interval.
 
 ## Tests
 
+The [single-GPU acceptance kit](tests/phase2/README.md) has separate local
+and hardware stages. Local preparation runs offline with cached dependencies
+and packages a pinned source snapshot with fixed public test vectors.
+
 ```sh
 bash tests/run-host.sh
 SANITIZE=1 bash tests/run-host.sh
@@ -190,8 +194,10 @@ SANITIZE=1 bash tests/run-host.sh
 The script uses a temporary workspace, C++17 and Node 22. It runs host tests,
 failure simulations, concurrent winner selection and a C++ writer to Node
 verifier round trip with public fixtures. The optional sanitizer run enables
-ASan and UBSan. CI also builds for sm_89 and checks `--help`. Neither step
-executes GPU kernels. The worker now completes host handoff before preparing
+ASan and UBSan. CI runs the phase 2 public vectors on the CPU, compiles both
+`src/main.cu` and `tests/phase2/device_check.cu` for `sm_89`, and checks the
+production binary's `--help`. GPU execution requires separate hardware.
+The worker now completes host handoff before preparing
 the next batch. Validate runtime, score consistency and performance on actual
 hardware before using multiple devices.
 

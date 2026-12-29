@@ -25,6 +25,10 @@ jobs:
         env:
           SANITIZE: ${{ matrix.sanitize }}
           CXX: ${{ matrix.compiler }}
+      - name: Check phase 2 public vectors on the CPU
+        run: |
+          ${{ matrix.compiler }} -std=c++17 -O2 -x c++ -DDEVICE_CHECK_HOST tests/phase2/device_check.cu -o /tmp/device-check-host
+          /tmp/device-check-host
   windows-files:
     runs-on: windows-2022
     steps:
@@ -45,4 +49,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: nvcc -std=c++17 -O3 -arch=sm_89 -Xptxas=-v -Xcompiler=-pthread src/main.cu -o /tmp/eth-vanity-address
+      - name: Compile phase 2 device_check.cu for sm_89
+        run: nvcc -std=c++17 -O3 -arch=sm_89 -Xptxas=-v -Xcompiler=-pthread tests/phase2/device_check.cu -o /tmp/device-check
       - run: /tmp/eth-vanity-address --help
