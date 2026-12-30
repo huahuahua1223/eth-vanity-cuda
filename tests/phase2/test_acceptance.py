@@ -20,7 +20,7 @@ class Acceptance(unittest.TestCase):
 
     def test_check_bundle_roundtrip(self):
         files = bundle.inputs()
-        self.assertEqual(len(bundle.SOURCES), 19)
+        self.assertEqual(len(bundle.SOURCES), 20)
         for name, data in files.items():
             dest = self.folder / name
             dest.parent.mkdir(exist_ok=True, parents=True)
@@ -72,6 +72,25 @@ class Acceptance(unittest.TestCase):
             run.validate_device(sample)
         with self.assertRaises(CheckError):
             run.validate_device({"ok": False})
+
+    def test_gpu_preflight_probes_both_modes_with_an_existing_guard(self):
+        def synthetic(argv, **options):
+            if argv[0] == "nvcc":
+                self.assertIn("-arch=sm_89", argv)
+                return ""
+            if "--help" in argv:
+                return "--runs"
+            self.assertEqual(options["expected"], 1)
+            self.assertEqual(Path(argv[argv.index("--output")+1]).read_bytes(), b"unchanged")
+            return "Cannot create a new result file"
+        with mock.patch.object(run, "execute", side_effect=synthetic) as invoked:
+            run.compile_gpu(self.folder)
+        args = [c.args[0] for c in invoked.call_args_list if "--output" in c.args[0]]
+        self.assertEqual(len(args), 2)
+        self.assertIn("--contract2", args[0])
+        self.assertIn("--runs", args[1])
+        self.assertIn("--public-key", args[1])
+        self.assertNotIn("--allow-plaintext-private-key", args[1])
 
     def control(self, message, code=0, seconds=0):
         with subprocess.Popen([sys.executable, "-c", "import sys;print(sys.argv[1]);sys.exit(int(sys.argv[2]))",

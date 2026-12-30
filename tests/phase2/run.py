@@ -41,12 +41,13 @@ def local_host(sanitize):
     env = dict(os.environ, SANITIZE=str(int(sanitize)), npm_config_offline="true")
     text = execute(["bash", "tests/run-host.sh"], timeout=240, env=env)
     for marker in ("host checks passed", "result file checks passed", "run state checks passed",
-                   "C++ writer to Node verifier passed"):
+                   "C++ writer to Node verifier passed", "run classification checks passed",
+                   "Run labels and independent mismatch rejection passed"):
         require(marker in text, "主机测试缺少完成标记")
     counts = {key: int(v) for key, v in re.findall(r"^# (tests|pass|fail|skipped) (\d+)$", text, re.M)}
-    require(counts.get("tests", 0) >= 16 and counts.get("pass") == counts["tests"]
+    require(counts.get("tests", 0) >= 28 and counts.get("pass") == counts["tests"]
             and counts.get("fail") == counts.get("skipped") == 0, "Node.js 用例未全部通过")
-    return f"3 组 C++，Node.js {counts['pass']}/{counts['tests']}，C++ 写入与离线 CLI 联测通过"
+    return f"4 组 C++，Node.js {counts['pass']}/{counts['tests']}，C++ 写入与离线 CLI 联测通过"
 
 
 def check_tests():
@@ -63,7 +64,7 @@ def check_host_build(binary):
     require(execute([binary]).strip() == "DEVICE_CHECK_HOST_OK", "固定样例主机参考失败")
     for bad in ("0", "-1", "1201", "x"):
         execute([binary, "--soak-seconds", bad], expected=2)
-    return "EOA、CREATE、CREATE2、CREATE3、公开曲线点取负及匹配正反例；时限参数边界已拒绝"
+    return "EOA、CREATE、CREATE2、CREATE3、公开曲线点取负、双端连续分类、10 连满额与匹配正反例；时限参数边界已拒绝"
 
 
 def preflight(folder):
@@ -86,7 +87,7 @@ def compile_gpu(folder):
     flags = ["nvcc", "-std=c++17", "-O3", "-arch=sm_89", "-Xcompiler=-pthread"]
     main = folder / "production"
     execute(flags + ["src/main.cu", "-o", main], timeout=240)
-    require("See README.md" in execute([main, "--help"]), "生产入口启动失败")
+    require("--runs" in execute([main, "--help"]), "生产入口缺少连续分类开关")
     # An existing output must be rejected before a worker is created.
     init = folder / "fixture.hex"
     init.write_text("6000", encoding="ascii")
@@ -96,13 +97,21 @@ def compile_gpu(folder):
                     "--prefix", "a", "--output", guard, "--max-seconds", "1"], expected=1)
     require("Cannot create a new result file" in text and guard.read_bytes() == b"unchanged",
             "生产程序未按预期拒绝已有文件")
+    # Public generator point only. The existing path prevents any search.
+    generator = ("0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+                 "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8")
+    text = execute([main, "--runs", "--contract", "--public-key", generator,
+                    "--full-tens", "ffffff", "--device", "0", "--output", guard,
+                    "--max-seconds", "1"], expected=1)
+    require("Cannot create a new result file" in text and guard.read_bytes() == b"unchanged",
+            "连续分类入口未按预期拒绝已有文件")
     execute(flags + [SOURCE, "-o", folder / "device"], timeout=180)
     return "sm_89 生产程序和验收程序编译完成，生产入口已初始化设备并拒绝覆盖原文件"
 
 
 def check_device(binary):
     require(execute([binary]).strip() == "DEVICE_CHECK_OK", "GPU 已知答案错误")
-    return "GPU 固定向量已逐项比对，未输入钱包数据"
+    return "GPU 固定向量及双端分类已逐项比对，未输入钱包数据"
 
 def supervise(proc, duration, interrupt, telemetry):
     """Require increasing progress and an explicit completion marker."""
@@ -183,7 +192,7 @@ def exercise(binary, seconds, *, device=False, interrupt=False, report=None):
     return f"固定向量重复验证 {seconds} 秒，共 {count} 次有效心跳"
 
 def local(report, temp):
-    report.check("生产源码校验", lambda: f"{len(bundle.inputs()) - 1} 个白名单文件，19 个生产文件摘要匹配")
+    report.check("生产源码校验", lambda: f"{len(bundle.inputs()) - 1} 个白名单文件，{len(bundle.SOURCES)} 个生产文件摘要匹配")
     report.check("本地回归", lambda: local_host(False))
     report.check("ASan 与 UBSan", lambda: local_host(True))
     report.check("监控与验收逻辑", check_tests)

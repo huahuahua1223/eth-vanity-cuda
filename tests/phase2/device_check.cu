@@ -23,6 +23,7 @@
 #include "../../src/curve_math.h"
 #include "../../src/keccak.h"
 #include "../../src/pattern_mask.h"
+#include "../../src/runs.h"
 
 struct Masks { PatternMask match, wrong_prefix, wrong_suffix; };
 
@@ -57,6 +58,13 @@ __device__ int check_vectors(CurvePoint point, Masks masks) {
 #endif
     if (!same(calculate_address(point.x, negative_y),
               {0x80c0dbf2, 0x39224071, 0xc59dd897, 0x0ab9d542, 0xe3414ab2})) return 7;
+    // Fixed synthetic addresses only. Check both ends in one record, including
+    // a closed exact-ten class beside a longer, still-admissible edge.
+    const auto both = runs::classify({0xaaaaaaaa,0xaaaa7777,0x77777777,0x77777700,0});
+    if (both.prefix != runs::tag(10,12) || both.suffix != runs::tag(0,10) ||
+        !both.wanted(0xffffffu)) return 8;
+    const auto ten = runs::classify({0,0x00777777,0x77777777,0x77777777,0x77777777});
+    if (!ten.wanted(0) || ten.wanted(1) || ten.suffix) return 9;
     return 0;
 }
 

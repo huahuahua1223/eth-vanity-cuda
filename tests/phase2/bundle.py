@@ -7,11 +7,11 @@ from pathlib import Path
 from report import CheckError, require
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE_DIGEST = "1390df00b0209334e52769d383d54cf4a99ce93ed264b69df6e2dfe307d3c34a"
+SOURCE_DIGEST = "3ac0ef016f0f9a80c87616e8a730d219d15e780cbe8f14d0b6750a01a6ee5cb7"
 SOURCES = tuple(sorted("src/" + name for name in """
     address.h contract_address.h contract_address2.h contract_address3.h
     cpu_curve_math.h cpu_keccak.h cpu_math.h curve_math.h keccak.h main.cu
-    math.h pattern_mask.h result_file.h run_log.h run_options.h run_state.h
+    math.h pattern_mask.h result_file.h run_log.h run_options.h run_state.h runs.h
     secure_rand.h split_key.h structures.h
 """.split()))
 KIT = SOURCES + tuple("tests/phase2/" + name for name in (
