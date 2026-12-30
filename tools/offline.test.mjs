@@ -192,3 +192,59 @@ test('results and outputs in different directories still use the base directory 
   assert.equal(a.winners().length,1);
   assert.deepEqual(b.winners(),[]);
 });
+
+test('run mode binds canonical labels to one address and preserves legacy winner identity', async () => {
+  const {classify}=await import('./runs.mjs');
+  const {parseResult}=await import('./offline.mjs');
+  const target='0x'+'Aa'.repeat(6)+'7'.repeat(18)+'0'.repeat(10);
+  const body=record(target).split('\n')[1];
+  const valid=body+' RunsV1=P:A:12,S:0:10';
+  const item=parseResult(valid,true,classify);
+  assert.deepEqual(item.classes,['P:A:12','S:0:10']);
+  assert.ok(item.identity===parseResult(record(target.toLowerCase()).split('\n')[1],false).identity);
+  for (const line of [body,valid+' RunsV1=P:A:12',valid.replace(':12',':10'),
+      valid.replace(',S:0:10',''),valid.replace('score=1','score=2'),valid.replace('P:A','P:B'),
+      valid.replace('S:0:10','P:A:12'),valid.replace('S:0:10','S:0:9')]) {
+    assert.throws(()=>parseResult(line,true,classify));
+  }
+  assert.throws(()=>parseResult(valid,false));
+});
+
+test('new-runs exposes only public arguments, exclusive base and mask (fixed test fixture)', async t => {
+  const {dir,winners}=fixture(t);
+  const base=join(dir,'round.key');
+  const setup=`import crypto from 'node:crypto'; import { syncBuiltinESMExports } from 'node:module';
+    const original=crypto.createECDH;
+    crypto.createECDH=(...args)=>{const e=original(...args);
+      e.generateKeys=()=>e.setPrivateKey(Buffer.from([1]));return e;};
+    syncBuiltinESMExports();`;
+  const start=()=>new Promise(resolve=>execFile(process.execPath,
+    ['--import','data:text/javascript,'+encodeURIComponent(setup),cli,'new-runs',base],
+    (err,stdout,stderr)=>resolve({status:err ? err.code:0,stdout,stderr})));
+  const result=await start();
+  assert.equal(result.status,0);
+  assert.ok(result.stdout.trim()==='--runs --public-key '+publicKey(p1)+' --full-tens 000000');
+  assert.ok(!(result.stdout+result.stderr).includes(p1));
+  const counts = await new Promise((resolve,reject)=>execFile(process.execPath,[cli,'runs-status',dir],
+    (error,stdout)=>error?reject(error):resolve(JSON.parse(stdout))));
+  assert.deepEqual(counts,{reserved:0,complete:0,fullTens:'000000',categories:[]});
+  if (!windows) assert.equal(statSync(base).mode&0o077,0);
+  assert.equal((await start()).status,1);
+  assert.deepEqual(winners(),[]);
+});
+
+test('reconstruct-runs rejects missing or altered labels and a fabricated address without writing', async t => {
+  const {seed,result,out,winners}=fixture(t);
+  const fake='0x'+'a'.repeat(15)+'4'.repeat(25);
+  const valid=record(fake).trimEnd()+' RunsV1=P:A:15\n';
+  for (const line of [record(),valid.replace(':15',':10'),valid.slice(0,-1),valid]) {
+    writeFileSync(result,line);
+    const resultCode=await new Promise(resolve=>execFile(process.execPath,
+      [cli,'reconstruct-runs',seed,result,out,'contract'],
+      (err,stdout,stderr)=>resolve({code:err?.code,log:stdout+stderr})));
+    assert.equal(resultCode.code,1);
+    assert.ok(!resultCode.log.includes(p1) && !resultCode.log.includes(p2));
+    assert.equal(existsSync(out),false);
+    assert.deepEqual(winners(),[]);
+  }
+});

@@ -102,11 +102,44 @@ void test_options() {
     reject_options({"test","-d","0","-p","9","-o","x","--public-key",std::string(130,'0')},
                    "public key must be uncompressed (04 || x || y)");
 }
+void test_runs_options() {
+    const Args base={"test","-d","0","-o","x","--public-key",generator_hex};
+    const Args runs=with(base,{"--runs"});
+    auto o=parse(runs);
+    assert(o.mode==0 && o.score==3 && o.full_tens==0 && o.max_results==1 && !o.allow_plaintext);
+    o=parse(with(base,{"--full-tens","0aBcDe","--contract","--runs","--max-results","1"}));
+    assert(o.mode==1 && o.score==3 && o.full_tens==0x0abcde && o.max_results==1);
+    assert(parse(with(runs,{"--full-tens","000000"})).full_tens==0);
+    assert(parse(with(runs,{"--full-tens","ffffff"})).full_tens==0xffffff);
+    assert(parse(with(runs,{"--full-tens","FFFFFF"})).full_tens==0xffffff);
+
+    reject_options(with(runs,{"--runs"}),"duplicate option --runs");
+    reject_options(with(runs,{"--max-results","2"}),"split-key mode allows one result per fresh base public key");
+    const std::string key_required="--runs requires --public-key without plaintext";
+    reject_options({"test","-d","0","-o","x","--runs"},key_required);
+    reject_options({"test","-d","0","-o","x","--runs","--allow-plaintext-private-key"},key_required);
+    reject_options(with(runs,{"--allow-plaintext-private-key"}),key_required);
+    for (const auto* mode: {"--contract2","-c2","--contract3","-c3"})
+        reject_options(with(runs,{mode}),"--runs supports only EOA or ordinary CREATE");
+    for (const auto* pattern: {"--prefix","-p","--suffix","-s"})
+        reject_options(with(base,{pattern,"f","--runs"}),"prefix/suffix cannot be combined with --runs");
+    for (const auto* score: {"--zeros","-z","--leading-zeros","-lz"}) {
+        reject_options(with(runs,{score}),"choose one score mode");
+        reject_options(with(base,{score,"--runs"}),"choose one score mode");
+    }
+
+    reject_options(with(base,{"-p","f","--full-tens","000000"}),"--full-tens requires --runs");
+    reject_options(with(runs,{"--full-tens","000000","--full-tens","ffffff"}),"duplicate option --full-tens");
+    reject_options(with(runs,{"--full-tens"}),"missing value for --full-tens");
+    for (const auto* value: {"abcde","abcdef0","0xabcd","0Xabcd","0xabcdef","abcdg0","+12345"," 12345","12345 "})
+        reject_options(with(runs,{"--full-tens",value}),"--full-tens requires exactly six hex digits without 0x");
+}
 template<typename F> void rejects(F f) {
     try { f(); assert(false); } catch(const std::invalid_argument&) {}
 }
 int main() {
     test_options();
+    test_runs_options();
     Address test{0x01234567,0x89abcdef,0x01234567,0x89abcdef,0x01234567};
     const std::string full="0123456789abcdef0123456789abcdef01234567";
     for (size_t pre=0;pre<=40;pre++) for(size_t suf=0;suf<=40-pre;suf++) {

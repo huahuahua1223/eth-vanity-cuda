@@ -1,1 +1,1 @@
-{"name":"vanity-offline-keys","private":true,"type":"module","dependencies":{"viem":"2.41.2"},"scripts":{"test":"node --test offline.test.mjs"}}
+{"name":"vanity-offline-keys","private":true,"type":"module","dependencies":{"viem":"2.41.2"},"scripts":{"test":"node --test offline.test.mjs runs.test.mjs"}}

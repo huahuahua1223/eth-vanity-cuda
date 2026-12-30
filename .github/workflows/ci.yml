@@ -48,7 +48,15 @@ jobs:
     container: nvidia/cuda:12.8.1-devel-ubuntu22.04
     steps:
       - uses: actions/checkout@v4
-      - run: nvcc -std=c++17 -O3 -arch=sm_89 -Xptxas=-v -Xcompiler=-pthread src/main.cu -o /tmp/eth-vanity-address
+      - name: Compile production entry for sm_89
+        run: nvcc -std=c++17 -O3 -arch=sm_89 -Xptxas=-v -Xcompiler=-pthread src/main.cu -o /tmp/eth-vanity-address
       - name: Compile phase 2 device_check.cu for sm_89
         run: nvcc -std=c++17 -O3 -arch=sm_89 -Xptxas=-v -Xcompiler=-pthread tests/phase2/device_check.cu -o /tmp/device-check
-      - run: /tmp/eth-vanity-address --help
+      - name: Verify runs CLI without launching a GPU job
+        run: |
+          /tmp/eth-vanity-address --help | grep -F -- '--runs'
+          output="$(mktemp -d)/unused.result"
+          rc=0
+          /tmp/eth-vanity-address --runs --device 0 --output "$output" || rc=$?
+          test "$rc" -eq 2
+          test ! -e "$output"

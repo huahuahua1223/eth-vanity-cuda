@@ -13,6 +13,7 @@ struct RunOptions {
     std::string bytecode, origin, deployer, prefix, suffix, output, public_key;
     uint64_t max_results = 0, max_seconds = 0;
     bool allow_plaintext = false;
+    uint32_t full_tens = 0;
 };
 inline bool is_hex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
 inline std::string normalized_hex(std::string text, size_t min, size_t max) {
@@ -53,6 +54,16 @@ inline RunOptions parse_options(int argc, char** argv) {
             if(mode_seen) throw std::invalid_argument("choose one address mode");
             mode_seen=true;
             o.mode=(a=="--contract"||a=="-c")?1:(a=="--contract2"||a=="-c2")?2:3;
+        } else if(a=="--runs") {
+            if(o.score==3) throw std::invalid_argument("duplicate option --runs");
+            if(score_seen) throw std::invalid_argument("choose one score mode");
+            score_seen=true; o.score=3;
+        } else if(a=="--full-tens") {
+            const auto value=next("--full-tens");
+            const auto end=value.data()+value.size();
+            const auto r=std::from_chars(value.data(),end,o.full_tens,16);
+            if(value.size()!=6 || r.ec!=std::errc() || r.ptr!=end)
+                throw std::invalid_argument("--full-tens requires exactly six hex digits without 0x");
         } else if(a=="--leading-zeros"||a=="-lz"||a=="--zeros"||a=="-z") {
             if(score_seen) throw std::invalid_argument("choose one score mode");
             score_seen=true; o.score=(a=="--leading-zeros"||a=="-lz")?0:1;
@@ -76,7 +87,15 @@ inline RunOptions parse_options(int argc, char** argv) {
         else throw std::invalid_argument("unknown option");
     }
     if(o.devices.empty()) throw std::invalid_argument("at least one --device is required");
+    const bool runs = o.score==3;
+    // Explicit 000000 is still a runs-only option.
+    if(!runs && seen.count("--full-tens")) throw std::invalid_argument("--full-tens requires --runs");
+    if(runs) {
+        if(o.mode>=2) throw std::invalid_argument("--runs supports only EOA or ordinary CREATE");
+        if(o.allow_plaintext || o.public_key.empty()) throw std::invalid_argument("--runs requires --public-key without plaintext");
+    }
     if(!o.prefix.empty() || !o.suffix.empty()) {
+        if(runs) throw std::invalid_argument("prefix/suffix cannot be combined with --runs");
         if(score_seen) throw std::invalid_argument("prefix/suffix cannot be combined with zero scoring");
         if(o.prefix.size()+o.suffix.size()>40) throw std::invalid_argument("combined prefix/suffix length exceeds 40");
         o.score=2;
@@ -93,7 +112,7 @@ inline RunOptions parse_options(int argc, char** argv) {
         if(!o.public_key.empty()&&o.allow_plaintext) throw std::invalid_argument("choose split-key OR plaintext");
         // A disclosed finished key and its offset expose all other keys from the same base.
         if(!o.public_key.empty()) {
-            if(o.score!=2) throw std::invalid_argument("split-key mode requires an explicit prefix/suffix");
+            if(o.score!=2 && !runs) throw std::invalid_argument("split-key mode requires an explicit prefix/suffix");
             if(o.max_results>1) throw std::invalid_argument("split-key mode allows one result per fresh base public key");
             o.max_results=1;
         }

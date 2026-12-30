@@ -19,3 +19,5 @@ node_modules/
 *.keystore.json
 .eth-vanity-*.winner
 .eth-vanity-*.winner.*.tmp
+.eth-vanity*.sqlite*
+.eth-vanity*.db*

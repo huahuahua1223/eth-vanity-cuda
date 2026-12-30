@@ -100,6 +100,65 @@ directories without group/other write access and an owner-only base file.
 Avoid symlinks. On Windows check the private directory ACL yourself. The
 Node tool cannot enforce POSIX permissions or sync directory entries there.
 
+### Repeated edge digits (optional, split-key only)
+
+`--runs` accepts EOA or ordinary CREATE (`--contract`) with a fresh
+`--public-key`. It excludes plaintext output, CREATE2/3, zero scoring and
+`--prefix` / `--suffix`. Existing invocations keep their original behavior.
+
+The matcher checks the two ends of the same computed address. Each end
+independently accepts 10 or more copies of one digit from
+`0 1 2 3 6 8 A B C D E F`, ignoring case. It records only the longest run
+at that end. For example, a prefix of 12 A's and a suffix of ten zeros
+produce one record with `RunsV1=P:A:12,S:0:10`. Interior runs do not count.
+A qualifying edge is sufficient. The CPU recomputes the address and verifies
+the device's labels before recording the result.
+
+**One base per round, one final candidate per base.** Use Node.js 22.13+
+with built-in SQLite on a trusted machine. Keep one private directory for
+the entire campaign. Run the offline commands below from `tools/`.
+
+1. `node offline.mjs new-runs /secure/local/round-001.key` creates a fresh
+   base exclusively and prints only public CLI arguments, including
+   `--runs`, `--public-key` and a snapshot of `--full-tens`.
+2. Use that public argument set in place of the pattern and public key in
+   the split-key example. Specify the requested mode, device(s), a fresh
+   output file and a time limit. Do not upload the base file or ledger.
+   The first eligible batch stops new work. The process considers all
+   verified records already in flight, preferring the longest eligible
+   edge, then the other edge, then the lower address. It emits at most
+   one result. After a deadline or interrupt the process keeps its current
+   winner or verifies at most one in-flight record if it has none. Check
+   `skipped` and `overflow` for omissions.
+3. Bring the complete result back to the trusted machine. Use
+   `node offline.mjs reconstruct-runs /secure/local/round-001.key /secure/local/round-001.result /secure/local/final-001.key contract`
+   (or `eoa`). The verifier checks the mode, full address and canonical
+   labels. Use a new base and fresh paths for every subsequent round.
+4. `node offline.mjs runs-status /secure/local` shows aggregate counts.
+   `reserved` includes completed entries and pending writes. `complete`
+   counts completed entries. Category totals can exceed the number of
+   addresses because one address can credit both ends.
+
+The trusted local ledger `.eth-vanity-runs.sqlite` limits **exactly ten**
+to 1,000 per side and digit across all rounds in that directory. Longer
+runs remain eligible without a count limit. The six-digit hexadecimal
+`--full-tens` mask defaults to `000000`. Bits 0–11 are prefixes and
+12–23 are suffixes in the digit order above. Even `ffffff` permits 11+.
+The ledger rechecks quota under a write lock and deduplicates the complete
+address. The final file distinguishes all observed `classes` from the
+subset `credited`. A full side cannot suppress another eligible edge.
+A stale mask can yield `QUOTA_FULL` at import. Start a fresh round in that
+case. Do not use individual directories for different devices.
+
+Keep the ledger, base files and hidden winner records together. Back up
+the directory offline with writers stopped. If a write fails after
+reservation, inspect the original output before retrying the same candidate
+to a new path. Successful duplicate imports are refused. A database commit
+and a file write cannot be atomic together. Report conflicts or an unreadable
+ledger for local review. Never reset the ledger or reuse bases to bypass a
+conflict. Quotas apply to accepted run-mode candidates in this local ledger.
+Independent directory copies and remote output share no such guarantee.
+
 ## Explicit local-only plaintext mode
 
 Only for trusted local equipment and nonshared secrets:
@@ -230,7 +289,25 @@ unverified.
 
 ### RTX 4090 performance validation
 
-Use the same GPU, image, driver, power limit, mode and pattern for any before/after comparison; use only disposable, synthetic inputs. Warm up for 30 seconds; record three 60–120 second steady-state samples for each work scale (12, 14, 15, 16, 17), with a high-rarity pattern. Compare addresses tested per second, GPU utilization, power, temperature and clock; repeat for 1 and 4 GPUs. The new binary mask avoids per-candidate text formatting, and invariant CPU point work is moved outside the batch loop. Actual speedup is not yet measured. Inspect `nvcc -Xptxas=-v` resource reporting (notably the per-thread inversion arrays), then use profiling rather than changing elliptic-curve arithmetic speculatively. Do not compile the archived `archive/temp.cu.disabled` experiment; it is not the maintained executable or CI target.
+Use the same RTX 4090 (`sm_89`), build, driver, power limit and address
+mode for each comparison. Use only disposable test inputs. Alternate the
+original single-edge matcher and the 24-category matcher in matched time
+windows. Keep the work scale and GPU count fixed. For each variant exclude
+a 30-second warm-up, record three steady 60–120 second samples and report
+the median and range. Use per-device changes in `checked` divided by the
+same elapsed wall time. Also record power, temperature, GPU utilization,
+errors, skipped records and overflow. Disclose early stops and exclude
+truncated windows. Use fixed public fixtures to test classification separately.
+
+**Coverage and throughput are separate measurements.** For uniformly
+distributed hexadecimal digits with no quotas filled, a single specified
+ten-digit edge matches with probability `1 / 16^10`. Either of the 12
+allowed digits on either edge matches with probability
+`1 - (1 - 12 / 16^10)^2`, including longer runs and counting a double
+hit once. This describes the expected fraction of matching addresses.
+It gives no measured speedup. Report verified unique admissions separately
+from candidate throughput. The phase 2 fixed-vector run predates this
+mode. No GPU throughput or scaling result is claimed for it.
 
 ## License
 

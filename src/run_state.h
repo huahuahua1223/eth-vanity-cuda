@@ -15,28 +15,33 @@ struct Deadline {
     }
 };
 
-enum class RecordStatus { saved, invalid, io_error };
+// Staging a potential split-key winner must not count as a durable write.
+enum class RecordStatus { saved, staged, invalid, io_error };
 
 struct Outcome {
     uint64_t target;
     uint64_t saved = 0, skipped = 0;
     unsigned device_errors = 0;
     bool overflow = false, timed_out = false, interrupted = false;
-    bool io_failed = false, invalid = false, startup_failed = false;
+    bool io_failed = false, invalid = false, startup_failed = false, staged = false;
 
     bool complete() const { return target && saved >= target; }
     bool stop() const {
-        return complete() || io_failed || invalid || startup_failed ||
+        return complete() || staged || io_failed || invalid || startup_failed ||
                timed_out || interrupted || overflow;
     }
     // Accept a single in-flight result on shutdown. Never drain a long list
     // after a signal/deadline. Count any dropped tail.
+    bool can_persist() const {
+        return !complete() && !io_failed && !invalid;
+    }
     bool can_write() const {
-        return !complete() && !io_failed && !invalid &&
-               (target == 1 || (!interrupted && !timed_out));
+        return can_persist() &&
+               ((target == 1 && !staged) || (!interrupted && !timed_out));
     }
     void record(RecordStatus status) {
         if (status == RecordStatus::saved) ++saved;
+        if (status == RecordStatus::staged) staged = true;
         if (status == RecordStatus::invalid) invalid = true;
         if (status == RecordStatus::io_error) io_failed = true;
     }

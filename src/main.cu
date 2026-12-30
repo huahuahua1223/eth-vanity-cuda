@@ -52,6 +52,7 @@
 #include "cpu_math.h"
 #include "split_key.h"
 #include "pattern_mask.h"
+#include "runs.h"
 #include "run_state.h"
 #include "run_log.h"
 #include "result_file.h"
@@ -119,13 +120,20 @@ __device__ int score_leading_zeros(Address a) {
 // Compare binary address nibbles directly. No per-candidate hex string
 // conversion or scans for prefix/suffix length in the CUDA kernel.
 __constant__ PatternMask device_pattern;
+__constant__ uint32_t device_full_tens;
 
 __device__ void handle_output(int score_method, Address a, uint64_t key, bool inv) {
     int score = 0;
     if (score_method == 0) { score = score_leading_zeros(a); }
     else if (score_method == 1) { score = score_zero_bytes(a); }
-    else if (score_method == 2) {
-        score = matches_pattern(a,device_pattern) ? 1 : 0;
+    else if (score_method == 2 || score_method == runs::method) {
+        if (score_method == runs::method) {
+            const auto hit = runs::classify(a);
+            if (!hit.wanted(device_full_tens)) return;
+            score = hit.packed(); // One buffer slot even when both ends match.
+        } else {
+            score = matches_pattern(a,device_pattern) ? 1 : 0;
+        }
         // Only push if score > 0
         if (score > 0) {
             uint64_t idx = atomicAdd_ul(&device_memory[0], 1);
@@ -326,7 +334,7 @@ void host_thread(int device, int device_index, int score_method, int mode,
             gpu_address_init<<<GRID_SIZE/BLOCK_SIZE, BLOCK_SIZE>>>(block_offsets, offsets);
             check_cuda(cudaGetLastError());
         }
-        run_state::reset_header(buffer, score_method == 2, global_max_score.load());
+        run_state::reset_header(buffer, score_method == 2 || score_method == runs::method, global_max_score.load());
         check_cuda(cudaMemcpyToSymbol(device_memory, buffer, 2 * sizeof(uint64_t)));
         if (stopped()) return false;
         if (mode == 0)
@@ -339,14 +347,21 @@ void host_thread(int device, int device_index, int score_method, int mode,
             gpu_contract3_address_work<<<GRID_SIZE, BLOCK_SIZE>>>(score_method, origin_address, deployer_address, random_key, bytecode);
         check_cuda(cudaGetLastError());
         check_cuda(cudaDeviceSynchronize());
-        check_cuda(cudaMemcpyFromSymbol(buffer, device_memory, result_bytes));
+        if (score_method == runs::method) {
+            runs::read_batch(buffer, OUTPUT_BUFFER_SIZE, [&](size_t offset, size_t count) {
+                check_cuda(cudaMemcpyFromSymbol(buffer + offset, device_memory,
+                    count * sizeof(uint64_t), offset * sizeof(uint64_t), cudaMemcpyDeviceToHost));
+            });
+        } else {
+            check_cuda(cudaMemcpyFromSymbol(buffer, device_memory, result_bytes));
+        }
         return true;
     };
     auto handoff = [&] {
         Message m{milliseconds(), 0, device_index};
         const auto available = std::min<uint64_t>(buffer[0], OUTPUT_BUFFER_SIZE);
         m.overflow = buffer[0] > OUTPUT_BUFFER_SIZE;
-        const uint64_t threshold = score_method == 2 ? 1 :
+        const uint64_t threshold = (score_method == 2 || score_method == runs::method) ? 1 :
             run_state::merge_score(global_max_score, buffer[1]);
         m.records.reserve(available);
         for (size_t i = 0; i < available; ++i) {
@@ -360,6 +375,8 @@ void host_thread(int device, int device_index, int score_method, int mode,
             if (inverted && !split_mode) value = cpu_sub_256(N, value);
             m.records.push_back({value, static_cast<int>(score), inverted});
         }
+        // Stop issuing new batches, then compare every candidate already in flight.
+        if (score_method == runs::method && !m.records.empty()) stop_requested = true;
         const bool more = !m.overflow;
         enqueue_message(std::move(m), grid_work * (points ? 2 : 1));
         return more;
@@ -404,7 +421,8 @@ void report_progress(const std::vector<int>& ids, uint64_t start, uint64_t& last
 // Human-readable progress is public; result records are file-only.
 int main(int argc, char *argv[]) {
     if (argc == 2 && (std::string(argv[1]) == "--help" || std::string(argv[1]) == "-h")) {
-        printf("See README.md: select devices, mode, pattern, output, and --public-key or explicit plaintext.\n");
+        printf("See README.md: select devices, mode, pattern, output, and --public-key or explicit plaintext.\n"
+               "--runs [--full-tens HEX6]: EOA or --contract, --public-key only, one winner per base.\n");
         return 0;
     }
     RunOptions options;
@@ -439,7 +457,9 @@ int main(int argc, char *argv[]) {
             return 2;
         }
         if ((err = cudaSetDevice(device)) != cudaSuccess ||
-            (err = cudaMemcpyToSymbol(device_pattern, &pattern, sizeof(pattern))) != cudaSuccess) {
+            (err = cudaMemcpyToSymbol(device_pattern, &pattern, sizeof(pattern))) != cudaSuccess ||
+            (score_method == runs::method &&
+             (err = cudaMemcpyToSymbol(device_full_tens, &options.full_tens, sizeof(options.full_tens))) != cudaSuccess)) {
             fprintf(stderr, "CUDA configuration failed for device %d: %s\n", device, cudaGetErrorString(err));
             return 1;
         }
@@ -544,6 +564,7 @@ int main(int argc, char *argv[]) {
     std::vector<std::thread> threads;
     run_state::Deadline deadline{milliseconds(), options.max_seconds * 1000};
     run_state::Outcome out{options.max_results};
+    runs::Winner winner;
     progress.resize(num_devices);
     active_workers = num_devices;
     try {
@@ -623,6 +644,10 @@ int main(int argc, char *argv[]) {
                 char address[41]{};
                 snprintf(address,sizeof(address),"%08x%08x%08x%08x%08x",a.a,a.b,a.c,a.d,a.e);
                 std::string hex=address;
+                if (score_method == runs::method) {
+                    winner.consider(hex, candidate.score, options.full_tens, k, inv, device);
+                    return RecordStatus::staged;
+                }
                 if (score_method==2 &&
                     (hex.compare(0,options.prefix.size(),options.prefix) ||
                      hex.compare(hex.size()-options.suffix.size(),options.suffix.size(),options.suffix)))
@@ -652,6 +677,12 @@ int main(int argc, char *argv[]) {
             run_log::line(stdout, "Verified records: %" PRIu64, out.saved);
     }
     for (auto& th : threads) if (th.joinable()) th.join();
+    if (winner.rank && out.can_persist()) {
+        bool saved = result_file::write_record(outfile, mode, 1, winner.device, "Tweak",
+            winner.tweak, winner.negated, winner.address.c_str(), winner.classes.c_str());
+        out.record(saved ? run_state::RecordStatus::saved : run_state::RecordStatus::io_error);
+        if (!saved) run_log::line(stderr, "Result persistence failed");
+    }
     if (fclose(outfile) != 0) out.io_failed = true;
     out.interrupted |= interrupted.load();
     out.timed_out |= deadline.reached(milliseconds());

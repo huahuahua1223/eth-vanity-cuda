@@ -72,12 +72,14 @@ inline bool write_header(FILE* file, const std::string& public_key) {
 
 // The field names, order and zero padding are part of tools/offline.mjs's input format.
 inline bool write_record(FILE* file, int mode, int score, int device, const char* kind,
-                         const _uint256& k, bool negated, const char* address) {
+                         const _uint256& k, bool negated, const char* address,
+                         const char* runs_v1 = nullptr) {
     return file && kind && address && std::fprintf(file,
         "mode=%d score=%d device=%d %s=0x%08x%08x%08x%08x%08x%08x%08x%08x"
-        " negated=%d Address=0x%s\n",
+        " negated=%d Address=0x%s%s%s\n",
         mode, score, device, kind, k.a, k.b, k.c, k.d, k.e, k.f, k.g, k.h,
-        negated ? 1 : 0, address) >= 0 && result_file::sync(file);
+        negated ? 1 : 0, address, runs_v1 ? " RunsV1=" : "", runs_v1 ? runs_v1 : "") >= 0
+        && result_file::sync(file);
 }
 
 } // namespace result_file
