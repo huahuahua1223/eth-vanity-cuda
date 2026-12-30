@@ -36,4 +36,6 @@ SANITIZE=1 bash tests/run-host.sh
 
 修改 [运行状态](src/run_state.h) 和 [结果写入](src/result_file.h) 时，分别补充 [状态测试](tests/run_state_test.cpp) 和 [文件测试](tests/result_file_test.cpp)。实机验收时核对退出码、已验证记录数、设备错误和溢出提示。未指定结果数量时，退出码 `0` 也可能没有命中。发生缓冲区溢出时，不能把已保存的记录当作全部命中。`--max-seconds` 在启动批次前和逐条处理结果时检查，不会自动关闭云实例。
 
-提交使用英文 Conventional Commits。推送前确认目标远端和分支，当前工作区的 `main` 跟踪 `fork/main`，`origin` 指向上游。[标签工作流](.github/workflows/main.yml) 会构建 Linux 和 Windows 发布产物并创建或更新草稿，打标签前确认发布范围。
+[huahuahua1223/eth-vanity-cuda](https://github.com/huahuahua1223/eth-vanity-cuda) 是独立仓库。当前工作区仅保留 `origin`，拉取和推送均指向该仓库，本地 `main` 跟踪 `origin/main`。
+
+提交使用英文 Conventional Commits。推送前用 `git remote -v` 和 `git branch -vv` 核对目标仓库与跟踪分支。[标签工作流](.github/workflows/main.yml) 会构建 Linux 和 Windows 发布产物并创建或更新草稿，打标签前确认发布范围。
