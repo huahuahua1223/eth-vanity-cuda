@@ -287,6 +287,34 @@ The same process continued across a web terminal disconnect and reconnect.
 SSH recovery, production search throughput, and multi-GPU scaling remain
 unverified.
 
+### Single-GPU results for 24 run categories
+
+On 2026-12-30, **all 24 categories matched the expected results** on one
+RTX 4090 with CUDA 12.8 (`sm_89`). The [acceptance kit](tests/phase2/README.md)
+at `d1a47f1` passed all six automated checks against production source
+`8728b4e`. The CLI refused to overwrite an existing file in both the
+`--contract2` and `--runs` checks. The SIGTERM check returned `130`.
+
+A separate replay sent **4,532 fixed public inputs** through the production
+GPU result handler and readback path using 50 quota masks. The GPU retained
+3,720 inputs and filtered out 812. Every decision and returned label agreed
+with the CPU implementation and an independent string-based check.
+
+| Case | Verified behavior |
+| --- | --- |
+| 12 prefix and 12 suffix categories | Each category was checked at lengths 1–39, including the 9/10/11 boundary. Separate cases covered 40 identical digits. |
+| Both ends match | All 720 unmasked cases returned one record each with both longest-run labels. |
+| All exact-ten quotas full | Of 720 two-ended cases, 144 with exactly ten on both ends were filtered out. All 576 with a longer edge were retained. |
+
+The 15-minute fixed-vector run recorded 90 heartbeats and 451 samples with
+zero monitoring errors. GPU utilization averaged 53.86%. Peak memory use
+was 400 MiB, peak temperature was 58 °C and peak power was 206.95 W.
+
+All nine [local ledger tests](tools/runs.test.mjs) passed separately,
+including concurrent claims for the last slot, deduplication and retry
+after a failed write. No live address search ran. The fixture counts
+cannot establish a real-world hit rate or a throughput improvement.
+
 ### RTX 4090 performance validation
 
 Use the same RTX 4090 (`sm_89`), build, driver, power limit and address
@@ -306,8 +334,8 @@ allowed digits on either edge matches with probability
 `1 - (1 - 12 / 16^10)^2`, including longer runs and counting a double
 hit once. This describes the expected fraction of matching addresses.
 It gives no measured speedup. Report verified unique admissions separately
-from candidate throughput. The phase 2 fixed-vector run predates this
-mode. No GPU throughput or scaling result is claimed for it.
+from candidate throughput. Both single-GPU runs used fixed inputs.
+Production throughput and multi-GPU scaling remain unmeasured.
 
 ## License
 
